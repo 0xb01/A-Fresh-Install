@@ -82,7 +82,15 @@ if (Get-Command bat -ErrorAction SilentlyContinue) {
     $env:BAT_THEME = "tokyonight_night"
 }
 
-# PSFzf (fuzzy finding for history and files)
+# PSFzf & Fzf Tokyo Night theme (fuzzy finding for history and files)
+if (Get-Command fzf -ErrorAction SilentlyContinue) {
+    $env:FZF_DEFAULT_OPTS = "--highlight-line --info=inline-right --ansi --layout=reverse --border=none --color=bg+:#283457,bg:#16161e,border:#27a1b9,fg:#c0caf5,gutter:#16161e,header:#ff9e64,hl+:#2ac3de,hl:#2ac3de,info:#545c7e,marker:#ff007c,pointer:#ff007c,prompt:#2ac3de,query:#c0caf5:regular,scrollbar:#27a1b9,separator:#ff9e64,spinner:#ff007c"
+    if (Get-Command fd -ErrorAction SilentlyContinue) {
+        $env:FZF_DEFAULT_COMMAND = "fd --type f --strip-cwd-prefix --hidden --follow --exclude .git"
+        $env:FZF_CTRL_T_COMMAND  = $env:FZF_DEFAULT_COMMAND
+    }
+}
+
 if ((Get-Module -ListAvailable PSFzf) -and (-not [Console]::IsOutputRedirected)) {
     try {
         Import-Module PSFzf

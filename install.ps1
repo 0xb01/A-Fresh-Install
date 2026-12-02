@@ -6,11 +6,14 @@
 [CmdletBinding()]
 param(
     [string]$RepoZipUrl = "",
+    [switch]$WithApps,
+    [switch]$WithTweaks,
+    [switch]$All,
     [switch]$SkipWinget,
     [switch]$SkipFont,
     [switch]$SkipModules,
     [switch]$SkipTerminal,
-    [switch]$SkipGitAliases,
+    [switch]$SkipGitConfig,
     [switch]$NoBackup,
     [switch]$Force
 )
@@ -18,6 +21,14 @@ param(
 $ErrorActionPreference = "Stop"
 $script:Warnings = New-Object System.Collections.Generic.List[string]
 $script:TempExtractDir = $null
+
+# Default GitHub archive URL for zero-arg `irm ... | iex` remote installs
+$script:DefaultRepoZipUrl = "https://github.com/0xb01/A-Fresh-Install/archive/refs/heads/master.zip"
+
+if ($All) {
+    $WithApps = $true
+    $WithTweaks = $true
+}
 
 # Enable TLS 1.2 on Windows PowerShell 5.1
 try {
@@ -46,6 +57,16 @@ function Write-Warn {
     param([string]$Message)
     Write-Host "  [WARN] $Message" -ForegroundColor Yellow
     $script:Warnings.Add($Message)
+}
+
+function Test-IsAdmin {
+    try {
+        $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+        $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+        return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    } catch {
+        return $false
+    }
 }
 
 function Write-Utf8NoBom {
@@ -87,6 +108,7 @@ function Refresh-SessionPath {
     $extras = @(
         "C:\Program Files\PowerShell\7",
         "C:\Program Files\Git\cmd",
+        "C:\Program Files\GitHub CLI",
         "$env:LOCALAPPDATA\Programs\oh-my-posh\bin",
         "$env:LOCALAPPDATA\Microsoft\WinGet\Links",
         "$env:LOCALAPPDATA\Microsoft\WindowsApps"
@@ -122,9 +144,12 @@ function Resolve-ConfigRoot {
         return $cwdCfg
     }
 
-    $zipUrl = if ($RepoZipUrl) { $RepoZipUrl } else { $env:AFI_REPO_ZIP_URL }
+    $zipUrl = $RepoZipUrl
+    if (-not $zipUrl) { $zipUrl = $env:AFI_REPO_ZIP_URL }
+    if (-not $zipUrl) { $zipUrl = $script:DefaultRepoZipUrl }
+
     if (-not $zipUrl) {
-        throw "Could not find local 'configs' directory. Run from repo root or pass -RepoZipUrl <github-archive-zip-url>."
+        throw "Could not find local 'configs' directory. Run from repo root, pass -RepoZipUrl <zip-url>, or set `$env:AFI_REPO_ZIP_URL."
     }
 
     Write-Step "Downloading repository archive..."
@@ -183,49 +208,51 @@ function Ensure-ExecutionPolicy {
     }
 }
 
-function Install-WingetPackages {
-    Write-Step "Installing Core Terminal & CLI Packages via Winget..."
+function Install-WingetManifest {
+    param(
+        [Parameter(Mandatory)][string]$ManifestPath,
+        [Parameter(Mandatory)][string]$Title,
+        [switch]$UpdateSources
+    )
+
+    Write-Step $Title
+    if (-not (Test-Path -LiteralPath $ManifestPath)) {
+        Write-Warn "Manifest not found: $ManifestPath"
+        return
+    }
+
     $winget = Resolve-WingetPath
     if (-not $winget) {
         Write-Warn "winget not found. Update 'App Installer' from Microsoft Store and re-run."
         return
     }
 
-    try {
-        & $winget source update --disable-interactivity 2>$null | Out-Null
-    } catch {}
+    if ($UpdateSources) {
+        try {
+            & $winget source update --disable-interactivity 2>$null | Out-Null
+        } catch {}
+    }
 
-    $packages = @(
-        @{ Id = "Microsoft.PowerShell";      Name = "PowerShell 7" },
-        @{ Id = "Microsoft.WindowsTerminal"; Name = "Windows Terminal" },
-        @{ Id = "Git.Git";                   Name = "Git" },
-        @{ Id = "JanDeDobbeleer.OhMyPosh";   Name = "Oh My Posh" },
-        @{ Id = "Fastfetch-cli.Fastfetch";   Name = "Fastfetch" },
-        @{ Id = "ajeetdsouza.zoxide";        Name = "zoxide" },
-        @{ Id = "sharkdp.bat";               Name = "bat" },
-        @{ Id = "eza-community.eza";         Name = "eza" },
-        @{ Id = "junegunn.fzf";              Name = "fzf" }
-    )
-
+    $packages = [System.IO.File]::ReadAllText($ManifestPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
     # Known non-error winget exit codes (already installed / no applicable upgrade)
     $okExitCodes = @(0, -1978335189, -1978335135, -1978335212)
 
-    foreach ($pkg in $packages) {
+    foreach ($pkg in @($packages)) {
         if (-not $Force) {
-            & $winget list --id $pkg.Id --exact --source winget --accept-source-agreements 2>$null | Out-Null
+            & $winget list --id $pkg.id --exact --source winget --accept-source-agreements 2>$null | Out-Null
             if ($LASTEXITCODE -eq 0) {
-                Write-Skip "$($pkg.Name) ($($pkg.Id)) already installed"
+                Write-Skip "$($pkg.name) ($($pkg.id)) already installed"
                 continue
             }
         }
 
-        Write-Host "  Installing $($pkg.Name) ($($pkg.Id))..."
-        & $winget install --id $pkg.Id --exact --source winget --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
+        Write-Host "  Installing $($pkg.name) ($($pkg.id))..."
+        & $winget install --id $pkg.id --exact --source winget --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
         $code = $LASTEXITCODE
         if ($okExitCodes -contains $code) {
-            Write-Ok "$($pkg.Name)"
+            Write-Ok "$($pkg.name)"
         } else {
-            Write-Warn "winget install failed for $($pkg.Id) (exit code: $code)"
+            Write-Warn "winget install failed for $($pkg.id) (exit code: $code)"
         }
     }
 
@@ -461,12 +488,12 @@ function Deploy-PowerShellProfiles {
     }
 }
 
-function Apply-GitAliases {
+function Apply-GitConfig {
     param([Parameter(Mandatory)][string]$ConfigRoot)
-    Write-Step "Configuring Git Aliases (graph, tree, fg)..."
+    Write-Step "Configuring Git Aliases & Delta Diff Theme..."
     $git = Get-Command git -ErrorAction SilentlyContinue
     if (-not $git) {
-        Write-Warn "git not found on PATH; skipping git aliases"
+        Write-Warn "git not found on PATH; skipping git configuration"
         return
     }
 
@@ -476,11 +503,23 @@ function Apply-GitAliases {
         & $git.Source config --global "alias.$($prop.Name)" "$($prop.Value)"
         Write-Ok "git alias.$($prop.Name)"
     }
+
+    # Wire git-delta with Tokyo Night syntax theme when installed
+    if (Get-Command delta -ErrorAction SilentlyContinue) {
+        & $git.Source config --global core.pager "delta"
+        & $git.Source config --global interactive.diffFilter "delta --color-only"
+        & $git.Source config --global delta.navigate "true"
+        & $git.Source config --global delta.dark "true"
+        & $git.Source config --global delta.line-numbers "true"
+        & $git.Source config --global delta.syntax-theme "tokyonight_night"
+        Write-Ok "Configured git-delta pager (tokyonight_night)"
+    } else {
+        Write-Skip "delta not installed; skipping git-delta pager config"
+    }
 }
 
 function Strip-JsonComments {
     param([string]$Json)
-    # Remove full-line // comments (safe for URLs like https://...)
     return [regex]::Replace($Json, '(?m)^\s*//.*$', '')
 }
 
@@ -594,6 +633,73 @@ function Patch-WindowsTerminal {
     }
 }
 
+function Set-RegistryValue {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)]$Value,
+        [string]$Type = "DWord"
+    )
+    if (-not (Test-Path -LiteralPath $Path)) {
+        New-Item -Path $Path -Force | Out-Null
+    }
+    New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force | Out-Null
+}
+
+function Apply-Win11Tweaks {
+    Write-Step "Applying Windows 11 Quality-of-Life Tweaks..."
+
+    # Per-user tweaks (HKCU - no admin required)
+    $advPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
+    Set-RegistryValue -Path $advPath -Name "HideFileExt" -Value 0 -Type "DWord"
+    Write-Ok "Explorer: show file extensions"
+
+    Set-RegistryValue -Path $advPath -Name "Hidden" -Value 1 -Type "DWord"
+    Write-Ok "Explorer: show hidden files"
+
+    $classicMenu = "HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32"
+    if (-not (Test-Path -LiteralPath $classicMenu)) {
+        New-Item -Path $classicMenu -Force | Out-Null
+    }
+    Set-ItemProperty -Path $classicMenu -Name "(Default)" -Value "" -Force
+    Write-Ok "Explorer: classic Win10 right-click context menu"
+
+    $themePath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+    Set-RegistryValue -Path $themePath -Name "AppsUseLightTheme"   -Value 0 -Type "DWord"
+    Set-RegistryValue -Path $themePath -Name "SystemUsesLightTheme" -Value 0 -Type "DWord"
+    Write-Ok "Theme: Windows & Apps dark mode"
+
+    Set-RegistryValue -Path "HKCU:\Software\Policies\Microsoft\Windows\Explorer" -Name "DisableSearchBoxSuggestions" -Value 1 -Type "DWord"
+    Set-RegistryValue -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Search" -Name "BingSearchEnabled" -Value 0 -Type "DWord"
+    Write-Ok "Start Menu: disabled Bing web search"
+
+    # System-wide tweaks (HKLM - requires Administrator)
+    if (Test-IsAdmin) {
+        Set-RegistryValue -Path "HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem" -Name "LongPathsEnabled" -Value 1 -Type "DWord"
+        Write-Ok "System: enabled NTFS Long Paths (>260 chars)"
+
+        Set-RegistryValue -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" -Name "AllowDevelopmentWithoutDevLicense" -Value 1 -Type "DWord"
+        Write-Ok "System: enabled Developer Mode (admin-free symlinks)"
+    } else {
+        Write-Warn "Not elevated: skipped HKLM tweaks (LongPathsEnabled, Developer Mode). Re-run as Administrator with -WithTweaks -SkipWinget -SkipFont -SkipModules to apply."
+    }
+
+    # Restart Explorer so context menu, hidden files, and dark mode apply immediately
+    try {
+        $explorer = Get-Process -Name explorer -ErrorAction SilentlyContinue
+        if ($explorer) {
+            Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 800
+            if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) {
+                Start-Process explorer.exe
+            }
+            Write-Ok "Restarted Windows Explorer"
+        }
+    } catch {
+        Write-Warn "Could not restart Explorer automatically; sign out/in to apply shell tweaks."
+    }
+}
+
 # --------------------------------------------------------------------
 # Main
 # --------------------------------------------------------------------
@@ -607,17 +713,29 @@ try {
 
     Ensure-ExecutionPolicy
 
-    if (-not $SkipWinget) { Install-WingetPackages } else { Write-Skip "Winget packages (-SkipWinget)" }
-    if (-not $SkipFont)   { Install-FiraCodeNerdFont } else { Write-Skip "Nerd Font (-SkipFont)" }
-    if (-not $SkipModules){ Install-PowerShellModules } else { Write-Skip "PSGallery modules (-SkipModules)" }
+    if (-not $SkipWinget) {
+        Install-WingetManifest -ManifestPath (Join-Path $configRoot "winget\cli.json") -Title "Installing Core Terminal & CLI Packages via Winget..." -UpdateSources
+        if ($WithApps) {
+            Install-WingetManifest -ManifestPath (Join-Path $configRoot "winget\apps.json") -Title "Installing Desktop Applications via Winget (-WithApps)..."
+        } else {
+            Write-Skip "Desktop apps (pass -WithApps or -All to install)"
+        }
+    } else {
+        Write-Skip "Winget packages (-SkipWinget)"
+    }
+
+    if (-not $SkipFont)    { Install-FiraCodeNerdFont } else { Write-Skip "Nerd Font (-SkipFont)" }
+    if (-not $SkipModules) { Install-PowerShellModules } else { Write-Skip "PSGallery modules (-SkipModules)" }
 
     Deploy-FastfetchConfig -ConfigRoot $configRoot
     Deploy-OhMyPoshConfig -ConfigRoot $configRoot
     Deploy-BatTheme -ConfigRoot $configRoot
     Deploy-PowerShellProfiles -ConfigRoot $configRoot
 
-    if (-not $SkipGitAliases) { Apply-GitAliases -ConfigRoot $configRoot } else { Write-Skip "Git aliases (-SkipGitAliases)" }
-    if (-not $SkipTerminal)   { Patch-WindowsTerminal -ConfigRoot $configRoot } else { Write-Skip "Windows Terminal (-SkipTerminal)" }
+    if (-not $SkipGitConfig) { Apply-GitConfig -ConfigRoot $configRoot } else { Write-Skip "Git config (-SkipGitConfig)" }
+    if (-not $SkipTerminal)  { Patch-WindowsTerminal -ConfigRoot $configRoot } else { Write-Skip "Windows Terminal (-SkipTerminal)" }
+
+    if ($WithTweaks) { Apply-Win11Tweaks } else { Write-Skip "Win11 QoL tweaks (pass -WithTweaks or -All to apply)" }
 
     Write-Host "`n====================================================================" -ForegroundColor Green
     if ($script:Warnings.Count -eq 0) {

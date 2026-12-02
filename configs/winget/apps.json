@@ -1,0 +1,8 @@
+[
+  { "id": "RARLab.WinRAR",        "name": "WinRAR" },
+  { "id": "ZedIndustries.Zed",    "name": "Zed Editor" },
+  { "id": "voidtools.Everything", "name": "Voidtools Everything" },
+  { "id": "Valve.Steam",          "name": "Steam" },
+  { "id": "Discord.Discord",      "name": "Discord" },
+  { "id": "GitHub.GitHubDesktop", "name": "GitHub Desktop" }
+]

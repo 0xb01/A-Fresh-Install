@@ -1,0 +1,16 @@
+[
+  { "id": "Microsoft.PowerShell",      "name": "PowerShell 7" },
+  { "id": "Microsoft.WindowsTerminal", "name": "Windows Terminal" },
+  { "id": "Git.Git",                   "name": "Git" },
+  { "id": "JanDeDobbeleer.OhMyPosh",   "name": "Oh My Posh" },
+  { "id": "Fastfetch-cli.Fastfetch",   "name": "Fastfetch" },
+  { "id": "ajeetdsouza.zoxide",        "name": "zoxide" },
+  { "id": "sharkdp.bat",               "name": "bat" },
+  { "id": "eza-community.eza",         "name": "eza" },
+  { "id": "junegunn.fzf",              "name": "fzf" },
+  { "id": "BurntSushi.ripgrep.MSVC",   "name": "ripgrep" },
+  { "id": "sharkdp.fd",                "name": "fd" },
+  { "id": "dandavison.delta",          "name": "git-delta" },
+  { "id": "GitHub.cli",                "name": "GitHub CLI" },
+  { "id": "gerardog.gsudo",            "name": "gsudo" }
+]
