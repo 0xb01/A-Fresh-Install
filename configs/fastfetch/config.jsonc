@@ -1,0 +1,68 @@
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "type": "file",
+    "source": "__ASCII_PATH__",
+    "color": {
+      "1": "#c0caf5",
+      "2": "#bb9af7",
+      "3": "#7aa2f7",
+      "4": "#7dcfff",
+      "5": "#b4f9f8",
+      "6": "#9ece6a",
+      "7": "#e0af68",
+      "8": "#ff9e64",
+      "9": "#f7768e"
+    },
+    "padding": {
+      "top": 1,
+      "right": 3
+    }
+  },
+  "display": {
+    "separator": " "
+  },
+  "modules": [
+    "break",
+    {
+      "type": "title",
+      "color": {
+        "user": "#bb9af7",
+        "at": "#565f89",
+        "host": "#7aa2f7"
+      }
+    },
+    "break",
+    {
+      "type": "os",
+      "key": "\ue62a",
+      "keyColor": "#7dcfff"
+    },
+    {
+      "type": "cpu",
+      "key": "\uf4bc",
+      "keyColor": "#bb9af7"
+    },
+    {
+      "type": "board",
+      "key": "\udb81\ude97",
+      "keyColor": "#ff9e64"
+    },
+    {
+      "type": "memory",
+      "key": "\uefc5",
+      "keyColor": "#9ece6a",
+      "format": "{used} / {total} ({percentage})"
+    },
+    {
+      "type": "disk",
+      "key": "\uf0c7",
+      "keyColor": "#7aa2f7"
+    },
+    "break",
+    {
+      "type": "colors",
+      "symbol": "circle"
+    }
+  ]
+}
